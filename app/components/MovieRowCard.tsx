@@ -15,6 +15,7 @@ type MovieRowCardProps = {
 	isHovered: boolean;
 	onEnter: (event: MouseEvent<HTMLElement> | FocusEvent<HTMLElement>) => void;
 	onLeave: () => void;
+	onClick: () => void; 
 };
 
 export default function MovieRowCard({
@@ -23,6 +24,7 @@ export default function MovieRowCard({
 	isHovered,
 	onEnter,
 	onLeave,
+	onClick,
 }: MovieRowCardProps) {
 	return (
 		<button
@@ -32,6 +34,7 @@ export default function MovieRowCard({
 			onMouseLeave={onLeave}
 			onFocus={onEnter}
 			onBlur={onLeave}
+			onClick={onClick}
 		>
 			<div className={styles.cardInner}>
 				<div className={styles.cardContent}>

@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import styles from "./MovieRow.module.css";
 import MovieRowCard from "./MovieRowCard";
 import MovieRowHoverOverlay from "./MovieRowHoverOverlay";
+import MovieModal from "./MovieModal"; // ✅ 추가
 
 type Movie = {
 	id: number;
@@ -14,6 +15,7 @@ type Movie = {
 	original_name?: string;
 	backdrop_path?: string;
 	genre_ids?: number[];
+	overview?: string; // ✅ 모달에서 사용할 수 있도록 추가
 };
 
 type HoverState = {
@@ -36,17 +38,19 @@ export default function MovieRowClient({
 }) {
 	const sliderRef = useRef<HTMLDivElement>(null);
 	const sliderContainerRef = useRef<HTMLDivElement>(null);
-	const [hoveredId, setHoveredId] = useState<number | null>(null);
 
-	/* 호버 오버레이 타이밍/전환을 제어하는 상태와 타이머 */
+	const [hoveredId, setHoveredId] = useState<number | null>(null);
+	const [hoverState, setHoverState] = useState<HoverState | null>(null);
+	const [isClosing, setIsClosing] = useState(false);
+
+	// ✅ 모달 상태 추가
+	const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
+
 	const hoverScale = 1.35;
 	const hoverOpenDelay = 240;
 	const hoverCloseDuration = 140;
 
-	const [hoverState, setHoverState] = useState<HoverState | null>(null);
-	const [isClosing, setIsClosing] = useState(false);
 	const hoverInTimerRef = useRef<number | null>(null);
-	const hoverOutTimerRef = useRef<number | null>(null);
 	const hoverCloseTimerRef = useRef<number | null>(null);
 	const pendingHoverRef = useRef<HoverState | null>(null);
 
@@ -65,13 +69,6 @@ export default function MovieRowClient({
 		if (hoverInTimerRef.current) {
 			window.clearTimeout(hoverInTimerRef.current);
 			hoverInTimerRef.current = null;
-		}
-	};
-
-	const clearHoverOutTimer = () => {
-		if (hoverOutTimerRef.current) {
-			window.clearTimeout(hoverOutTimerRef.current);
-			hoverOutTimerRef.current = null;
 		}
 	};
 
@@ -97,7 +94,6 @@ export default function MovieRowClient({
 		label: string,
 		detailLines: string[],
 	) => {
-		clearHoverOutTimer();
 		clearHoverInTimer();
 
 		const containerRect = sliderContainerRef.current?.getBoundingClientRect();
@@ -106,25 +102,9 @@ export default function MovieRowClient({
 		const cardRect = event.currentTarget.getBoundingClientRect();
 		const scaleOffsetX = (cardRect.width * (hoverScale - 1)) / 2;
 		const scaleOffsetY = (cardRect.height * (hoverScale - 1)) / 2;
-		const containerWidth = containerRect.width;
-		const scaledWidth = cardRect.width * hoverScale;
-		const baseLeft = cardRect.left - containerRect.left;
-		let left = baseLeft;
-		let transformOrigin = "center top";
-
-		if (baseLeft < scaleOffsetX) {
-			left = baseLeft;
-			transformOrigin = "left top";
-		} else if (baseLeft + cardRect.width + scaleOffsetX > containerWidth) {
-			left = baseLeft + cardRect.width - scaledWidth;
-			transformOrigin = "right top";
-		}
-
-		const maxLeft = Math.max(0, containerWidth - scaledWidth);
-		left = Math.min(Math.max(0, left), maxLeft);
 
 		const rect = {
-			left,
+			left: cardRect.left - containerRect.left,
 			top: cardRect.top - containerRect.top - scaleOffsetY,
 			width: cardRect.width,
 			height: cardRect.height,
@@ -133,52 +113,27 @@ export default function MovieRowClient({
 		const nextHover: HoverState = {
 			id: movie.id,
 			rect,
-			transformOrigin,
+			transformOrigin: "center top",
 			movie,
 			label,
 			detailLines,
 		};
-
-		if (hoverState && hoverState.id === movie.id) {
-			return;
-		}
-
-		if (hoverState) {
-			pendingHoverRef.current = nextHover;
-			clearHoverCloseTimer();
-			setIsClosing(true);
-			hoverCloseTimerRef.current = window.setTimeout(() => {
-				setIsClosing(false);
-				setHoveredId(null);
-				setHoverState(null);
-				const pending = pendingHoverRef.current;
-				pendingHoverRef.current = null;
-				if (pending) scheduleOpen(pending);
-			}, hoverCloseDuration);
-			return;
-		}
 
 		scheduleOpen(nextHover);
 	};
 
 	const handleMouseLeave = () => {
 		clearHoverInTimer();
-		clearHoverOutTimer();
 		clearHoverCloseTimer();
-		pendingHoverRef.current = null;
+
 		if (!hoverState) return;
+
 		setIsClosing(true);
 		hoverCloseTimerRef.current = window.setTimeout(() => {
 			setIsClosing(false);
 			setHoveredId(null);
 			setHoverState(null);
 		}, hoverCloseDuration);
-	};
-
-	const handleOverlayEnter = () => {
-		clearHoverOutTimer();
-		clearHoverCloseTimer();
-		setIsClosing(false);
 	};
 
 	const safeMovies = movies.filter((movie) => movie.backdrop_path);
@@ -192,7 +147,6 @@ export default function MovieRowClient({
 					type="button"
 					className={`${styles.navButton} ${styles.navLeft}`}
 					onClick={() => scroll("left")}
-					aria-label="scroll left"
 				>
 					<ChevronLeft size={40} />
 				</button>
@@ -201,11 +155,14 @@ export default function MovieRowClient({
 					{safeMovies.map((movie) => {
 						const label =
 							movie.title || movie.name || movie.original_name || "";
+
 						const isHovered = hoveredId === movie.id;
+
 						const genres = (movie.genre_ids || [])
 							.slice(0, 3)
 							.map((id) => genreMap[id])
 							.filter(Boolean);
+
 						const detailLines = [
 							genres.slice(0, 2).join(" • "),
 							genres.slice(2, 4).join(" • "),
@@ -221,6 +178,7 @@ export default function MovieRowClient({
 									handleMouseEnter(event, movie, label, detailLines)
 								}
 								onLeave={handleMouseLeave}
+								onClick={() => setSelectedMovie(movie)} // ✅ 클릭 시 모달 열기
 							/>
 						);
 					})}
@@ -230,7 +188,6 @@ export default function MovieRowClient({
 					<MovieRowHoverOverlay
 						hoverState={hoverState}
 						isClosing={isClosing}
-						onEnter={handleOverlayEnter}
 						onLeave={handleMouseLeave}
 					/>
 				)}
@@ -239,11 +196,18 @@ export default function MovieRowClient({
 					type="button"
 					className={`${styles.navButton} ${styles.navRight}`}
 					onClick={() => scroll("right")}
-					aria-label="scroll right"
 				>
 					<ChevronRight size={40} />
 				</button>
 			</div>
+
+			{/* ✅ 모달 렌더링 */}
+			{selectedMovie && (
+				<MovieModal
+					movie={selectedMovie}
+					onClose={() => setSelectedMovie(null)}
+				/>
+			)}
 		</div>
 	);
 }
